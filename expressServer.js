@@ -55,19 +55,40 @@ class ExpressServer {
     const ajv = new Ajv({ allErrors: true, strict: false });
     addFormats(ajv);
 
-    const validateWeather = ajv.compile(weatherSchema);
+    // Add keyword
+    ajv.addKeyword({
+      keyword: "realisticTemperature",
+      type: "number",
+      validate: (schema, data) => {
+        // schema will be true/false, use it like a switch
+        if (schema !== true) return true;
+        return data >= -90 && data <= 60;
+      },
+      errors: false,
+    });
+
+    const weatherSchemaWithKeyword = JSON.parse(JSON.stringify(weatherSchema));
+
+    if (weatherSchemaWithKeyword?.properties?.temperature) {
+      weatherSchemaWithKeyword.properties.temperature.realisticTemperature = true;
+    }
+
+    const validateWeather = ajv.compile(weatherSchemaWithKeyword);
+
+    // const validateWeather = ajv.compile(weatherSchema);
 
     const weatherValidateMw = (req, res, next) => {
+      console.log("AJV middleware executed");
       const ok = validateWeather(req.body);
 
-      const t = req.body?.temperature;
-      if (ok && typeof t === 'number' && (t < -60 || t > 60)) {
-        return res.status(400).json({
-          error: "VALIDATION_FAILED",
-          message: "temperature must be between -60 and 60",
-          details: [{ path: "/temperature", message: "out of allowed range" }]
-        });
-      }
+      // const t = req.body?.temperature;
+      // if (ok && typeof t === 'number' && (t < -60 || t > 60)) {
+      //   return res.status(400).json({
+      //     error: "VALIDATION_FAILED",
+      //     message: "temperature must be between -60 and 60",
+      //     details: [{ path: "/temperature", message: "out of allowed range" }]
+      //   });
+      // }
 
       if (!ok) {
         return res.status(400).json({
@@ -77,6 +98,26 @@ class ExpressServer {
             path: e.instancePath || e.schemaPath,
             message: e.message
           }))
+        });
+      }
+
+      // Business rules
+      const cityCode = req.body?.cityCode;
+      const t = req.body?.temperature;
+
+      if (cityCode === "DXB" && typeof t === "number" && t <= 0) {
+        return res.status(400).json({
+          error: "VALIDATION_FAILED",
+          message: "Invalid weather payload",
+          details: [{ path: "/temperature", message: "For DXB, temperature must be > 0" }]
+        });
+      }
+
+      if (cityCode === "HEL" && typeof t === "number" && (t < -40 || t > 40)) {
+        return res.status(400).json({
+          error: "VALIDATION_FAILED",
+          message: "Invalid weather payload",
+          details: [{ path: "/temperature", message: "For HEL, temperature must be between -40 and 40" }]
         });
       }
 
@@ -109,6 +150,8 @@ class ExpressServer {
         validateRequests: false 
       }),
     );
+    // Changed the order
+    // this.app.post('/weather', weatherValidateMw);
   }
 
   launch() {
